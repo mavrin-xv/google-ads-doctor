@@ -26,6 +26,10 @@ Output: account summary, n-gram table with a verdict per row, intent classes, to
 non-converting terms. `--csv` writes the NEGATIVE rows (plus plural or singular forms seen
 in the data) in the format `negatives_check.py` reads. `--json` for further processing.
 
+The thresholds and word lists behind this script are a shipped example. Pass your own with `--config` (start from `templates/ads-doctor.example.json` in the pack repo); see `docs/build-your-own-canon.md` in the pack repo.
+
+
+
 ## Read the verdicts
 
 | Verdict | Means | Do |

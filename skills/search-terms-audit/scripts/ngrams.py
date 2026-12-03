@@ -16,6 +16,11 @@ Verdicts (T = --target-cpa):
   KEEP      converting at or near target
 Brand words (--brand) are never suggested as negatives.
 
+The intent classes and stop words below are an example vocabulary for a local service
+business. --config FILE reads your own from the "search_terms" section of a JSON file
+(see templates/ads-doctor.example.json), and "target_cpa" from the same file when
+--target-cpa is not given. Command-line flags win over the file.
+
 Examples:
   python ngrams.py search-terms.csv --target-cpa 60 --brand northwind
   python ngrams.py search-terms.csv --target-cpa 60 --csv candidates.csv   # feed negatives_check.py
@@ -32,7 +37,7 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from adsreport import read_report, num, norm_text  # noqa: E402
+from adsreport import read_report, num, norm_text, load_config, config_target_cpa  # noqa: E402
 
 STOP = set("a an and the of for to in on at near me my with by from is are or vs best top".split())
 
@@ -43,6 +48,31 @@ CLASSES = [
     ("cheap_free", r"\b(free|cheap|cheapest|discount|coupon)\b"),
     ("research", r"\b(reviews?|vs|versus|what is|meaning|definition|types of|best)\b"),
 ]
+
+
+# Defaults. Override in a JSON config under "search_terms".
+SEARCH_TERMS = {
+    "stop_words": sorted(STOP),
+    "classes": {name: pat for name, pat in CLASSES},   # class name -> regular expression, in report order
+    "kill_multiple": 3.0,          # REVIEW when CPA is over this multiple of target
+    "min_cost_share": 0.25,        # hide n-grams under this share of target CPA in spend
+    "review_waste_share": 0.5,     # REVIEW a converting n-gram when this share of its spend is wasted
+    "min_word_length": 3,          # single words shorter than this are skipped
+    "top_waste_rows": 15,
+}
+
+
+def apply_config(st):
+    """Swap the stop words and intent classes for the ones in the config."""
+    global STOP, CLASSES
+    try:
+        STOP = set(str(w).lower() for w in st["stop_words"])
+        CLASSES = [(str(name), str(pat)) for name, pat in st["classes"].items()]
+        for name, pat in CLASSES:
+            re.compile(pat)
+    except (re.error, AttributeError, TypeError) as e:
+        print(f"config search_terms: stop_words must be a list and classes an object of valid patterns ({e})", file=sys.stderr)
+        sys.exit(2)
 
 
 def grams(words, n):
@@ -58,7 +88,8 @@ def variants(word, vocab):
     return out
 
 
-def analyse(rows, target, ns, brand, competitors, kill_multiple, min_cost):
+def analyse(rows, target, ns, brand, competitors, kill_multiple, min_cost, cfg=None):
+    st = dict(SEARCH_TERMS, **(cfg or {}))
     live = [r for r in rows if (r.get("added_excluded") or "").strip().lower() != "excluded"]
     excluded = len(rows) - len(live)
     terms = {}
@@ -85,7 +116,7 @@ def analyse(rows, target, ns, brand, competitors, kill_multiple, min_cost):
         for n in ns:
             for piece in set(grams(words, n)):
                 pw = piece.split()
-                if all(w in STOP for w in pw) or (n == 1 and len(piece) < 3):
+                if all(w in STOP for w in pw) or (n == 1 and len(piece) < st["min_word_length"]):
                     continue
                 s = g[piece]
                 s["terms"].append(d)
@@ -107,7 +138,7 @@ def analyse(rows, target, ns, brand, competitors, kill_multiple, min_cost):
             verdict, why = "KEEP", "brand word, never a negative"
         elif s["conv"] == 0 and s["cost"] >= target:
             verdict, why = "NEGATIVE", f"spent {s['cost']:.2f} (>= target CPA) with 0 conversions"
-        elif s["conv"] > 0 and s["waste"] >= target and s["waste"] / s["cost"] >= 0.5:
+        elif s["conv"] > 0 and s["waste"] >= target and s["waste"] / s["cost"] >= st["review_waste_share"]:
             verdict, why = "REVIEW", f"{s['waste']:.2f} wasted, but {s['conv_terms']} converting term(s) contain it: negate the bad terms, not the word"
         elif s["conv"] > 0 and cpa and target and cpa > kill_multiple * target:
             verdict, why = "REVIEW", f"CPA {cpa:.2f} is over {kill_multiple:g}x target"
@@ -124,6 +155,10 @@ def analyse(rows, target, ns, brand, competitors, kill_multiple, min_cost):
                     "examples": [e["term"] for e in ex], "_set": frozenset(id(d) for d in s["terms"]),
                     "variants": variants(piece, vocab) if len(piece.split()) == 1 else []})
 
+    # sort first, with n and the n-gram itself as tie-breakers, so equal-cost rows
+    # come out in the same order on every run (set iteration order varies per process)
+    order = {"NEGATIVE": 0, "REVIEW": 1, "WATCH": 2, "KEEP": 3}
+    out.sort(key=lambda o: (order[o["verdict"]], -o["cost"], o["n"], o["ngram"]))
     # mark candidates fully covered by a shorter candidate (same or superset of terms)
     negs = [o for o in out if o["verdict"] == "NEGATIVE"]
     for o in negs:
@@ -131,8 +166,6 @@ def analyse(rows, target, ns, brand, competitors, kill_multiple, min_cost):
             if p is not o and p["n"] < o["n"] and o["_set"] <= p["_set"]:
                 o["covered_by"] = p["ngram"]
                 break
-    order = {"NEGATIVE": 0, "REVIEW": 1, "WATCH": 2, "KEEP": 3}
-    out.sort(key=lambda o: (order[o["verdict"]], -o["cost"]))
 
     classes = []
     comp = [norm_text(c) for c in competitors if c.strip()]
@@ -149,7 +182,7 @@ def analyse(rows, target, ns, brand, competitors, kill_multiple, min_cost):
         classes.append({"class": name, "terms": len(hits), "cost": round(c, 2), "conv": round(v, 2),
                         "examples": [d["term"] for d in sorted(hits, key=lambda d: -d["cost"])[:4]]})
 
-    top_waste = sorted([d for d in terms.values() if d["conv"] == 0], key=lambda d: -d["cost"])[:15]
+    top_waste = sorted([d for d in terms.values() if d["conv"] == 0], key=lambda d: -d["cost"])[:st["top_waste_rows"]]
     summary = {"terms": len(terms), "excluded_skipped": excluded, "cost": round(total_cost, 2),
                "conv": round(total_conv, 2), "cpa": round(total_cost / total_conv, 2) if total_conv else None,
                "target_cpa": round(target, 2), "zero_conv_cost": round(waste, 2),
@@ -210,16 +243,23 @@ def write_candidates(path, out):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], epilog=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("report", help="search terms report CSV")
-    ap.add_argument("--target-cpa", type=float, default=0, help="target or break-even cost per conversion (default: account CPA)")
+    ap.add_argument("--target-cpa", type=float, default=None, help="target or break-even cost per conversion (default: account CPA)")
     ap.add_argument("--n", default="1,2,3", help="n-gram sizes, default 1,2,3")
     ap.add_argument("--min-cost", type=float, default=None, help="hide n-grams below this spend (default: 25%% of target CPA)")
     ap.add_argument("--brand", default="", help="comma list of brand words that are never negatives")
     ap.add_argument("--competitors", default="", help="comma list of competitor names to group")
-    ap.add_argument("--kill-multiple", type=float, default=3.0, help="REVIEW when CPA is over this multiple of target (default 3)")
+    ap.add_argument("--kill-multiple", type=float, default=None, help="REVIEW when CPA is over this multiple of target (default 3)")
     ap.add_argument("--top", type=int, default=40)
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--csv", metavar="FILE", help="write NEGATIVE candidates for negatives_check.py")
+    ap.add_argument("--config", metavar="FILE", help="JSON with your own thresholds (see templates/ads-doctor.example.json)")
     a = ap.parse_args(argv)
+    st, cfg = load_config(a.config, "search_terms", SEARCH_TERMS)
+    a.target_cpa = config_target_cpa(a.target_cpa, cfg)
+    if a.kill_multiple is None:
+        a.kill_multiple = st["kill_multiple"]
+    if a.config:
+        apply_config(st)
     try:
         ns = [int(x) for x in a.n.split(",") if x.strip()]
     except ValueError:
@@ -230,8 +270,8 @@ def main(argv=None):
         print("no data rows", file=sys.stderr)
         return 2
     brand = [norm_text(b) for b in a.brand.split(",") if b.strip()]
-    min_cost = a.min_cost if a.min_cost is not None else (a.target_cpa * 0.25 if a.target_cpa else 0)
-    summary, out, classes, top_waste = analyse(rows, a.target_cpa, ns, brand, a.competitors.split(","), a.kill_multiple, min_cost)
+    min_cost = a.min_cost if a.min_cost is not None else (a.target_cpa * st["min_cost_share"] if a.target_cpa else 0)
+    summary, out, classes, top_waste = analyse(rows, a.target_cpa, ns, brand, a.competitors.split(","), a.kill_multiple, min_cost, st)
     if a.csv:
         write_candidates(a.csv, out)
     if a.json:

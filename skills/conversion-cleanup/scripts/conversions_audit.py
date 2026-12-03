@@ -16,6 +16,10 @@ Checks (each returns PASS, FAIL, WARN or UNKNOWN when a column is missing):
   C09  bid strategy vs conversion volume (needs --campaigns): smart bidding on very few
        conversions, or Maximize clicks while conversions exist
 
+The name patterns and numbers behind these checks are defaults for a lead business.
+--config FILE reads your own from the "conversions" section of a JSON file (see
+templates/ads-doctor.example.json).
+
 Never edit actions from this output alone: read the "Fix" column, confirm each change with
 the account owner, and re-read the account after the change (see SKILL.md).
 
@@ -33,7 +37,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from adsreport import read_report, num  # noqa: E402
+from adsreport import read_report, num, load_config  # noqa: E402
 
 NON_SALES = re.compile(r"(career|job|applica|hiring|newsletter|subscribe|page ?view|scroll|engaged|video|time on|session|add to wishlist|sign.?up|signup)", re.I)
 LEAD_CAT = re.compile(r"(lead|call|contact|form|quote|book|appointment|phone|signup|sign-up)", re.I)
@@ -41,6 +45,33 @@ PURCHASE = re.compile(r"(purchase|sale|order|checkout)", re.I)
 LOCAL = re.compile(r"(google hosted|google_hosted|local action|store visit|directions|get directions)", re.I)
 GA4 = re.compile(r"(google analytics|ga4|firebase|analytics)", re.I)
 HEALTHY = re.compile(r"(recording|enabled|active|^$)", re.I)
+
+
+# Defaults. Override in a JSON config under "conversions". The patterns are regular
+# expressions matched without regard to case against action name, category and source.
+CONVERSIONS = {
+    "non_sales": NON_SALES.pattern,
+    "lead": LEAD_CAT.pattern,
+    "purchase": PURCHASE.pattern,
+    "local": LOCAL.pattern,
+    "ga4": GA4.pattern,
+    "healthy_status": HEALTHY.pattern,
+    "max_primary": 3,               # C07
+    "owner_ratio_high": 1.5,        # C10: Ads counts over this multiple of the owner's leads
+    "owner_ratio_low": 0.5,         # C10: or under this share
+    "min_monthly_conversions": 15,  # C09: smart bidding below this learns slowly
+}
+
+
+def apply_config(cv):
+    """Swap the name patterns for the ones in the config."""
+    global NON_SALES, LEAD_CAT, PURCHASE, LOCAL, GA4, HEALTHY
+    try:
+        NON_SALES, LEAD_CAT, PURCHASE, LOCAL, GA4, HEALTHY = (
+            re.compile(cv[k], re.I) for k in ("non_sales", "lead", "purchase", "local", "ga4", "healthy_status"))
+    except (re.error, TypeError) as e:
+        print(f"config conversions: patterns must be valid regular expressions ({e})", file=sys.stderr)
+        sys.exit(2)
 
 
 def is_primary(r):
@@ -55,7 +86,9 @@ def is_primary(r):
     return None
 
 
-def audit(rows, days, campaigns, owner_leads):
+def audit(rows, days, campaigns, owner_leads, cfg=None):
+    cv = dict(CONVERSIONS, **(cfg or {}))
+    hi, lo, floor = cv["owner_ratio_high"], cv["owner_ratio_low"], cv["min_monthly_conversions"]
     out = []
 
     def add(cid, state, action, finding, fix):
@@ -106,7 +139,7 @@ def audit(rows, days, campaigns, owner_leads):
                 f"category '{cat}' has an Ads tag and a GA4 import both primary: one lead counted twice",
                 "keep one primary (usually the Ads tag), set the other secondary")
     real = [r for r in prim if not NON_SALES.search(r.get("conv_action") or "")]
-    if len(prim) > 3:
+    if len(prim) > cv["max_primary"]:
         add("C07", "WARN", f"{len(prim)} primary actions", f"{len(prim)} primary actions ({len(real)} look like real leads or sales)",
             "keep primary only for actions that are money or a qualified lead; the rest secondary")
     if not prim and (have("optimization") or have("include")):
@@ -115,9 +148,9 @@ def audit(rows, days, campaigns, owner_leads):
     total_primary = sum(num(r.get("conv")) for r in prim)
     if owner_leads is not None:
         ratio = total_primary / owner_leads if owner_leads else float("inf")
-        state = "FAIL" if ratio > 1.5 or ratio < 0.5 else "PASS"
+        state = "FAIL" if ratio > hi or ratio < lo else "PASS"
         add("C10", state, "account vs owner", f"Ads counts {total_primary:g} primary conversions, the business counted {owner_leads}",
-            "over 1.5x: duplicates or non-leads are primary; under 0.5x: tags miss leads. Match the lead paths list")
+            f"over {hi:g}x: duplicates or non-leads are primary; under {lo:g}x: tags miss leads. Match the lead paths list")
 
     if campaigns:
         for c in campaigns:
@@ -127,10 +160,10 @@ def audit(rows, days, campaigns, owner_leads):
             per_month = conv * 30 / days if days else conv
             if ("maximize clicks" in bs or "target spend" in bs) and conv > 0:
                 add("C09", "WARN", name, f"Maximize clicks with {conv:g} conversions: it buys clicks, not leads",
-                    "after about 15 to 30 conversions a month and clean tracking, test Maximize conversions")
-            if any(k in bs for k in ("target cpa", "maximize conversions", "target roas", "conversion value")) and per_month < 15:
+                    f"after about {floor:g} to {2 * floor:g} conversions a month and clean tracking, test Maximize conversions")
+            if any(k in bs for k in ("target cpa", "maximize conversions", "target roas", "conversion value")) and per_month < floor:
                 add("C09", "WARN", name, f"smart bidding on about {per_month:.0f} conversions a month",
-                    "bidding learns slowly below about 15 to 30 a month; check the primary actions are real first")
+                    f"bidding learns slowly below about {floor:g} to {2 * floor:g} a month; check the primary actions are real first")
     if not out:
         add("ALL", "PASS", "-", "no issues found in the columns provided", "")
     return out, total_primary
@@ -143,10 +176,14 @@ def main(argv=None):
     ap.add_argument("--days", type=int, default=30, help="days the reports cover (default 30)")
     ap.add_argument("--owner-leads", type=int, default=None, help="leads the business itself counted in the same period")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--config", metavar="FILE", help="JSON with your own thresholds (see templates/ads-doctor.example.json)")
     a = ap.parse_args(argv)
+    cv, _ = load_config(a.config, "conversions", CONVERSIONS)
+    if a.config:
+        apply_config(cv)
     rows, _ = read_report(a.actions, need=("conv_action",))
     camps = read_report(a.campaigns, need=("campaign",))[0] if a.campaigns else []
-    out, total = audit(rows, a.days, camps, a.owner_leads)
+    out, total = audit(rows, a.days, camps, a.owner_leads, cv)
     fails = [o for o in out if o["state"] == "FAIL"]
     if a.json:
         print(json.dumps({"findings": out, "primary_conversions": total}, indent=2))

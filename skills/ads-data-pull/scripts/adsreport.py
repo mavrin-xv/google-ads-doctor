@@ -22,6 +22,7 @@ Usage as a tool (prints what it detected, useful when a script says "missing col
 """
 import csv
 import io
+import json
 import re
 import sys
 
@@ -198,6 +199,41 @@ def match_type_of(raw_kw, declared=""):
         if m in d:
             return norm_text(t), m
     return norm_text(t), "broad"
+
+
+def load_config(path, section, defaults):
+    """Return (settings, config): defaults with the config file's `section` on top.
+
+    The file is optional JSON (see templates/ads-doctor.example.json). Keys the
+    script does not know are ignored. A missing path changes nothing.
+    """
+    out = dict(defaults)
+    if not path:
+        return out, {}
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            cfg = json.load(f)
+    except OSError as e:
+        print(f"cannot read config {path}: {e}", file=sys.stderr)
+        sys.exit(2)
+    except ValueError as e:
+        print(f"config {path} is not valid JSON: {e}", file=sys.stderr)
+        sys.exit(2)
+    if not isinstance(cfg, dict):
+        print(f"config {path} must be a JSON object", file=sys.stderr)
+        sys.exit(2)
+    sec = cfg.get(section)
+    for k, v in (sec.items() if isinstance(sec, dict) else ()):
+        if k in defaults and v is not None:
+            out[k] = v
+    return out, cfg
+
+
+def config_target_cpa(flag, cfg):
+    """--target-cpa wins, then "target_cpa" in the config, then 0 (the scripts derive it)."""
+    if flag is not None:
+        return flag
+    return num(cfg.get("target_cpa"), default=0.0) if cfg.get("target_cpa") else 0.0
 
 
 def main(argv=None):

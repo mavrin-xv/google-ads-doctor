@@ -15,7 +15,7 @@ only. Nothing in the repo writes to an ads account; `gaql_pull.py` only reads.
   skill works alone after install. Edit the copy in `search-terms-audit`, then copy it to
   the other five.
 - `examples/northwind-plumbing/`: invented account data with planted problems.
-- `templates/`: decisions log and lead paths map. `docs/how-it-works.md`: data flow.
+- `templates/`: decisions log, lead paths map and `ads-doctor.example.json` (the defaults read by `--config`). `docs/how-it-works.md`: data flow.
 
 ## Rules
 

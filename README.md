@@ -23,6 +23,16 @@ Other ways in: as a Claude Code plugin, run `/plugin marketplace add mavrin-xv/g
 
 Then download your reports and say "audit my Google Ads".
 
+## For agents: start here
+
+Needs Python 3.8+ (standard library only) and report files from the owner's Google Ads account. UI downloads are enough. The API path is optional and needs the `GOOGLE_ADS_*` variables in `skills/ads-data-pull/references/api-setup.md`; without them `gaql_pull.py` says which ones are missing and stops. No paid services, and nothing writes to the account.
+
+1. Install (above) and keep the clone: `templates/`, `docs/` and `examples/` are not copied into the skills folder. Paths inside a `SKILL.md` are relative to that skill's folder, so call scripts by full path, for example `python3 ~/.claude/skills/conversion-cleanup/scripts/conversions_audit.py`.
+2. Prove it works offline: run the Quick start commands from the clone. `conversions_audit.py`, `structure_audit.py` and `weekly_check.py` exit 1 on the example on purpose, because it has planted problems.
+3. Read `skills/ads-data-pull/SKILL.md` to get the reports, then `skills/conversion-cleanup/SKILL.md`. Keep the order in How it works: tracking first, then search terms, negatives, structure, weekly.
+4. Ask the owner: how leads arrive (calls, forms, bookings, trials, purchases), their own lead count for the last 30 days, target CPA or the margin to derive it, brand and competitor words, and who makes changes in the account.
+5. Fill the slots for their account, not the shipped plumber example: copy `templates/ads-doctor.example.json`, set `target_cpa` and the word lists, and pass it with `--config`; fill `templates/lead-paths.md` and start a `decisions.md` from `templates/decisions-log.md`. The defaults fit a local service business; tell the owner so, and use [docs/build-your-own-canon.md](docs/build-your-own-canon.md) (it has notes for shops and SaaS) to replace them.
+
 ---
 
 ## What it solves
@@ -77,13 +87,20 @@ reports (UI CSV or gaql_pull.py) ─► adsreport.py: maps column names, parses 
 
 Order matters. Search term and structure verdicts use CPA, and CPA is only as true as the conversion count, so tracking comes first. Every script proposes; the account owner approves and makes each change. Nothing here writes to Google Ads.
 
+## Make it yours
+
+The thresholds, the junk query classes and the conversion name patterns ship as an example for a local service business. Copy `templates/ads-doctor.example.json`, put in your own target CPA, kill line and word lists, and pass it to the audit scripts with `--config`. [docs/build-your-own-canon.md](docs/build-your-own-canon.md) shows how to get those values from your margin, your account history and a search terms export, with notes for e-commerce and SaaS.
+
+
+
 ## Configure
 
 | Setting | Where | Default |
 |---|---|---|
-| Target CPA | `--target-cpa` on every audit | account CPA when not given (weaker, the report says so) |
+| Target CPA | `--target-cpa` on `ngrams.py`, `structure_audit.py` and `weekly_check.py`, or `target_cpa` in the config | account CPA when not given (weaker, the report says so) |
 | Brand and competitor words | `ngrams.py --brand --competitors` | none |
 | Kill line | `ngrams.py --kill-multiple`, S03 in `structure_audit.py` | 3x target CPA |
+| Thresholds, query classes, conversion patterns | `--config FILE`, start from `templates/ads-doctor.example.json` | built-in defaults |
 | Report period | `--days` | 30 (audits), 7 (weekly) |
 | API credentials | environment variables, see `skills/ads-data-pull/references/api-setup.md` | none; the API path is optional |
 | API version | `GOOGLE_ADS_API_VERSION` | v26 |

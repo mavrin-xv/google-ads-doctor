@@ -1,0 +1,84 @@
+{
+  "_comment": "Example config for the google-ads-doctor scripts. It holds exactly the built-in defaults. Copy it, change what differs for your account and pass it with --config. Sections and keys you leave out keep the default. Command-line flags win over this file. Patterns are regular expressions matched without regard to case.",
+  "target_cpa": null,
+  "structure": {
+    "top_keyword_share": 0.5,
+    "smart_bidding": [
+      "maximize conversions",
+      "target cpa",
+      "target roas",
+      "maximize conversion value",
+      "conversion value"
+    ],
+    "kill_multiple": 3,
+    "watch_multiple": 1,
+    "max_keywords_per_ad_group": 20,
+    "lost_is_budget_pct": 15,
+    "lost_is_rank_pct": 40,
+    "campaign_zero_conv_multiple": 1,
+    "low_quality_score": 4,
+    "coverage_high": 0.8,
+    "coverage_medium": 0.6
+  },
+  "weekly": {
+    "tracking_min_prev_conv": 2,
+    "tracking_conv_keep": 0.2,
+    "tracking_clicks_keep": 0.7,
+    "spend_up": 0.25,
+    "cpa_multiple": 1.5,
+    "volume_drop": 0.5,
+    "budget_points": 10,
+    "min_days": 3,
+    "low_data_spend_multiple": 1
+  },
+  "search_terms": {
+    "stop_words": [
+      "a",
+      "an",
+      "and",
+      "are",
+      "at",
+      "best",
+      "by",
+      "for",
+      "from",
+      "in",
+      "is",
+      "me",
+      "my",
+      "near",
+      "of",
+      "on",
+      "or",
+      "the",
+      "to",
+      "top",
+      "vs",
+      "with"
+    ],
+    "classes": {
+      "jobs": "\\b(jobs?|careers?|hiring|hire me|salary|salaries|apprentice\\w*|course|courses|training|school|certification|licen[cs]e exam|resume|wage)\\b",
+      "diy": "\\b(how to|how do|diy|tutorial|youtube|video|yourself|step by step|guide)\\b",
+      "product": "\\b(for sale|parts?|buy|wholesale|rental|rent|supplies|supply|manual|amazon|ebay|kit)\\b",
+      "cheap_free": "\\b(free|cheap|cheapest|discount|coupon)\\b",
+      "research": "\\b(reviews?|vs|versus|what is|meaning|definition|types of|best)\\b"
+    },
+    "kill_multiple": 3.0,
+    "min_cost_share": 0.25,
+    "review_waste_share": 0.5,
+    "min_word_length": 3,
+    "top_waste_rows": 15
+  },
+  "conversions": {
+    "non_sales": "(career|job|applica|hiring|newsletter|subscribe|page ?view|scroll|engaged|video|time on|session|add to wishlist|sign.?up|signup)",
+    "lead": "(lead|call|contact|form|quote|book|appointment|phone|signup|sign-up)",
+    "purchase": "(purchase|sale|order|checkout)",
+    "local": "(google hosted|google_hosted|local action|store visit|directions|get directions)",
+    "ga4": "(google analytics|ga4|firebase|analytics)",
+    "healthy_status": "(recording|enabled|active|^$)",
+    "max_primary": 3,
+    "owner_ratio_high": 1.5,
+    "owner_ratio_low": 0.5,
+    "min_monthly_conversions": 15
+  }
+}

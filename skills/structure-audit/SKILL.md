@@ -18,6 +18,10 @@ Each check S01 to S10 gets a state. The header shows evidence coverage: the shar
 that had their columns. 80% or more is a solid read, 60 to 79% a partial one, under 60% a
 guess; say which in the report. What each check means and why is in `references/checks.md`.
 
+The thresholds and word lists behind this script are a shipped example. Pass your own with `--config` (start from `templates/ads-doctor.example.json` in the pack repo); see `docs/build-your-own-canon.md` in the pack repo.
+
+
+
 ## Order of work
 
 1. Run `conversion-cleanup` first if it has not been run. Every CPA here is only as true as

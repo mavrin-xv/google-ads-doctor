@@ -25,6 +25,14 @@ python3 scripts/conversions_audit.py conversion-actions.csv --campaigns campaign
 Columns needed are in `references/export-columns.md`. Checks C01 to C10 return FAIL, WARN,
 UNKNOWN or PASS; exit 1 on any FAIL.
 
+The thresholds and word lists behind this script are a shipped example. Pass your own with `--config` (start from `templates/ads-doctor.example.json` in the pack repo); see `docs/build-your-own-canon.md` in the pack repo.
+
+The default `conversions.non_sales` pattern treats sign-ups as noise, which fits a local
+business that sells by call or form. If the owner's real lead is a trial or account sign-up
+(SaaS, apps), copy the example config, remove `sign.?up|signup` from `non_sales`, and pass
+it with `--config` before you trust C05; otherwise C05 tells them to demote their main lead.
+
+
 ## Step 3: propose fixes, one by one
 
 Use `references/fix-playbook.md`. For each FAIL write the exact change ("set Careers -

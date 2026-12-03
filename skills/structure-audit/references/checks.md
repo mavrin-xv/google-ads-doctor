@@ -1,5 +1,9 @@
 # Structure checks
 
+> Shipped example. Replace with your own: see docs/build-your-own-canon.md in the pack repo.
+>
+> The numbers and word lists here are also constants in `structure_audit.py`. The JSON passed with `--config` is the slot the script reads; keep this page in step with it.
+
 | ID | Check | Needs | Why it matters |
 |---|---|---|---|
 | S01 | one keyword over 50% of keyword spend | keywords: cost | a single broad head term often hides most of the waste; one change there moves the account |

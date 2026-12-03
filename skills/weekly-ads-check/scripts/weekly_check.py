@@ -10,6 +10,10 @@ Flags, in the order to act on them:
   BUDGET     lost IS (budget) up 10+ points
   LOW_DATA   fewer than 3 days or under 1x target CPA of spend: do not judge yet
 
+The numbers above are defaults. --config FILE reads your own from the "weekly" section
+of a JSON file (see templates/ads-doctor.example.json), and "target_cpa" from the same
+file when --target-cpa is not given.
+
 --log FILE appends a dated entry (flags + a blank "Decision:" line) so next week starts
 from what was decided, not from memory.
 
@@ -26,7 +30,20 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from adsreport import read_report, num  # noqa: E402
+from adsreport import read_report, num, load_config, config_target_cpa  # noqa: E402
+
+# Thresholds behind the flags. Override in a JSON config under "weekly".
+WEEKLY = {
+    "tracking_min_prev_conv": 2,   # TRACKING needs at least this many conversions last week
+    "tracking_conv_keep": 0.2,     # ... conversions at or under this share of last week
+    "tracking_clicks_keep": 0.7,   # ... while clicks held at this share or more
+    "spend_up": 0.25,              # SPEND_UP: spend growth with conversions flat or down
+    "cpa_multiple": 1.5,           # CPA: over this multiple of target (or of last week)
+    "volume_drop": 0.5,            # VOLUME: impressions down by this share or more
+    "budget_points": 10,           # BUDGET: lost IS (budget) up by this many points
+    "min_days": 3,                 # LOW_DATA under this many days
+    "low_data_spend_multiple": 1,  # LOW_DATA under this multiple of target CPA in spend
+}
 
 
 def agg(rows):
@@ -55,7 +72,8 @@ def fmt(c):
     return f"{c * 100:+.0f}%"
 
 
-def check(cur, prev, target, days):
+def check(cur, prev, target, days, cfg=None):
+    w = dict(WEEKLY, **(cfg or {}))
     rows, flags = [], []
     for name in sorted(set(cur) | set(prev)):
         c = cur.get(name, {"cost": 0, "clicks": 0, "impr": 0, "conv": 0, "lost_is_budget": None})
@@ -63,21 +81,22 @@ def check(cur, prev, target, days):
         cpa_c = c["cost"] / c["conv"] if c["conv"] else None
         cpa_p = p["cost"] / p["conv"] if p["conv"] else None
         f = []
-        if p["conv"] >= 2 and (c["conv"] == 0 or c["conv"] <= p["conv"] * 0.2) and c["clicks"] >= p["clicks"] * 0.7:
+        if (p["conv"] >= w["tracking_min_prev_conv"] and (c["conv"] == 0 or c["conv"] <= p["conv"] * w["tracking_conv_keep"])
+                and c["clicks"] >= p["clicks"] * w["tracking_clicks_keep"]):
             f.append(("TRACKING", f"conversions {p['conv']:g} -> {c['conv']:g} with clicks {p['clicks']:g} -> {c['clicks']:g}: "
                                   "check the tag and the form before touching bids"))
         sc = change(c["cost"], p["cost"])
-        if sc is not None and sc != float("inf") and sc >= 0.25 and c["conv"] <= p["conv"]:
+        if sc is not None and sc != float("inf") and sc >= w["spend_up"] and c["conv"] <= p["conv"]:
             f.append(("SPEND_UP", f"spend {fmt(sc)} with conversions {p['conv']:g} -> {c['conv']:g}"))
         ref = target or cpa_p
-        if cpa_c and ref and cpa_c > 1.5 * ref:
+        if cpa_c and ref and cpa_c > w["cpa_multiple"] * ref:
             f.append(("CPA", f"CPA {cpa_c:.2f} vs {'target' if target else 'last week'} {ref:.2f}"))
         ic = change(c["impr"], p["impr"])
-        if ic is not None and ic <= -0.5:
+        if ic is not None and ic <= -w["volume_drop"]:
             f.append(("VOLUME", f"impressions {fmt(ic)}: check approvals, budget, bids, policy"))
-        if c["lost_is_budget"] is not None and p["lost_is_budget"] is not None and c["lost_is_budget"] - p["lost_is_budget"] >= 10:
+        if c["lost_is_budget"] is not None and p["lost_is_budget"] is not None and c["lost_is_budget"] - p["lost_is_budget"] >= w["budget_points"]:
             f.append(("BUDGET", f"lost IS budget {p['lost_is_budget']:g}% -> {c['lost_is_budget']:g}%"))
-        if days < 3 or (target and c["cost"] < target and not f):
+        if days < w["min_days"] or (target and c["cost"] < w["low_data_spend_multiple"] * target and not f):
             f.append(("LOW_DATA", "too little data to judge this week"))
         rows.append({"campaign": name, "cost": round(c["cost"], 2), "cost_change": fmt(sc), "conv": c["conv"],
                      "conv_prev": p["conv"], "cpa": round(cpa_c, 2) if cpa_c else None, "cpa_prev": round(cpa_p, 2) if cpa_p else None,
@@ -92,15 +111,18 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], epilog=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("current")
     ap.add_argument("previous")
-    ap.add_argument("--target-cpa", type=float, default=0)
+    ap.add_argument("--target-cpa", type=float, default=None)
     ap.add_argument("--days", type=int, default=7, help="days in each period (default 7)")
     ap.add_argument("--log", metavar="FILE", help="append a dated entry to this markdown log")
     ap.add_argument("--date", help="date for the log entry, default today")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--config", metavar="FILE", help="JSON with your own thresholds (see templates/ads-doctor.example.json)")
     a = ap.parse_args(argv)
+    w, cfg = load_config(a.config, "weekly", WEEKLY)
+    a.target_cpa = config_target_cpa(a.target_cpa, cfg)
     cur = agg(read_report(a.current, need=("campaign", "cost"))[0])
     prev = agg(read_report(a.previous, need=("campaign", "cost"))[0])
-    rows, flags = check(cur, prev, a.target_cpa, a.days)
+    rows, flags = check(cur, prev, a.target_cpa, a.days, w)
     tc, tp = sum(x["cost"] for x in cur.values()), sum(x["cost"] for x in prev.values())
     vc, vp = sum(x["conv"] for x in cur.values()), sum(x["conv"] for x in prev.values())
     head = (f"Account: spend {tp:.2f} -> {tc:.2f} ({fmt(change(tc, tp))}), conversions {vp:g} -> {vc:g}, "

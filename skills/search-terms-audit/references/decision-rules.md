@@ -1,5 +1,9 @@
 # Decision rules for search terms
 
+> Shipped example. Replace with your own: see docs/build-your-own-canon.md in the pack repo.
+>
+> The numbers and word lists here are also constants in `ngrams.py`. The JSON passed with `--config` is the slot the script reads; keep this page in step with it.
+
 These are working rules, not Google rules. Tune the thresholds to the account.
 
 ## When a pattern has enough data

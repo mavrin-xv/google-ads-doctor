@@ -22,6 +22,10 @@ Exit 1 when any flag is raised. The log entry has blank `Decision:`, `Why:` and
 `Check again on:` lines; fill them with the user before closing the session. Start the log
 from `templates/decisions-log.md` at the repo root.
 
+The thresholds and word lists behind this script are a shipped example. Pass your own with `--config` (start from `templates/ads-doctor.example.json` in the pack repo); see `docs/build-your-own-canon.md` in the pack repo.
+
+
+
 ## Flags, in the order to act
 
 | Flag | First move |

@@ -1,5 +1,9 @@
 # Weekly routine (15 minutes)
 
+> Shipped example. Replace with your own: see docs/build-your-own-canon.md in the pack repo.
+>
+> The numbers and word lists here are also constants in `weekly_check.py`. The JSON passed with `--config` is the slot the script reads; keep this page in step with it.
+
 ## Before (2 min)
 - [ ] Open `decisions.md`, read last week's entry and every "Check again on" date that is due.
 - [ ] Download campaign reports for this week and last week, same weekdays.
